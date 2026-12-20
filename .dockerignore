@@ -1,0 +1,34 @@
+
+# Python virtual environments
+.venv/
+venv/
+**/.venv/
+**/venv/
+
+# Python cache files
+__pycache__/
+**/__pycache__/
+*.py[cod]
+
+# Environment secrets
+.env
+.env.*
+
+# Git files
+.git/
+
+# IDE and editor files
+.vscode/
+.idea/
+
+# Test and development artifacts
+.pytest_cache/
+.mypy_cache/
+.coverage
+
+# Temporary downloaded documents
+ingestion/temp_uploads/
+
+# Local test documents
+ingestion/loaders/doctest.docx
+ingestion/loaders/pdftest.pdf
