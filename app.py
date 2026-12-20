@@ -1,6 +1,11 @@
-# app.py
 
 from fastapi import FastAPI
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+
+from core.rate_limiter import limiter
+from slowapi.middleware import SlowAPIMiddleware
+
 from routes.ingestion_routes import router as ingestion_router
 from routes.update_route import router as update_router
 from routes.retrieval_route import router as retrieval_router
@@ -9,16 +14,22 @@ from routes.faq_route import router as faq_router
 
 app = FastAPI(title="Context Retrieval Service")
 
-# Register the ingestion route with the main application
+# Configure rate limiting
+app.state.limiter = limiter
+app.add_exception_handler(
+    RateLimitExceeded,
+    _rate_limit_exceeded_handler
+)
+
+# Register application routes
 app.include_router(ingestion_router)
-# Register the update route with the main application
 app.include_router(update_router)
-# Register the retrieval route with the main application
 app.include_router(retrieval_router)
-# Register the delete route with the main application
 app.include_router(delete_router)
-# Register the update route with the main application
 app.include_router(faq_router)
+
+app.add_middleware(SlowAPIMiddleware)
+
 
 @app.get("/health")
 def health_check():
@@ -27,7 +38,8 @@ def health_check():
     """
     return {"status": "ok"}
 
+
 if __name__ == "__main__":
     import uvicorn
-    # Allows running the file directly for testing
+
     uvicorn.run(app, host="0.0.0.0", port=8000)
