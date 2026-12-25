@@ -1,40 +1,38 @@
-# helpers/slack_file_download.py
 
-import os
-from dotenv import load_dotenv
-
-# Load environment variables
-load_dotenv()
-
-# Slack bot token used for authenticated file downloads
-SLACK_BOT_TOKEN = os.getenv("SLACK_BOT_TOKEN")
+from slack_auth.slack_token_mapper import get_slack_bot_token
 
 
 async def download_slack_file(
     session,
     private_download_url: str,
-    temp_file_path: str
+    temp_file_path: str,
+    team_id: str
 ):
     """
-    Download a Slack file and save it temporarily.
+    Download a Slack file using the bot token associated
+    with the supplied Slack workspace Team ID.
     """
-    if not SLACK_BOT_TOKEN:
-        raise Exception(
-            "SLACK_BOT_TOKEN is missing in environment variables."
+
+    if not team_id:
+        raise ValueError(
+            "team_id is required."
         )
 
     if not private_download_url:
-        raise Exception(
+        raise ValueError(
             "private_download_url is required."
         )
 
     if not temp_file_path:
-        raise Exception(
+        raise ValueError(
             "temp_file_path is required."
         )
 
+    # Retrieve the appropriate workspace bot token.
+    bot_token = get_slack_bot_token(team_id)
+
     headers = {
-        "Authorization": f"Bearer {SLACK_BOT_TOKEN}"
+        "Authorization": f"Bearer {bot_token}"
     }
 
     async with session.get(

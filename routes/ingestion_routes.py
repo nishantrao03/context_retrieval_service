@@ -1,3 +1,4 @@
+
 import os
 import asyncio
 import aiohttp
@@ -39,7 +40,8 @@ def get_timestamp():
 
 async def process_file(
     session,
-    file_metadata: dict
+    file_metadata: dict,
+    team_id: str
 ):
     """
     Process a single file through download and ingestion pipeline.
@@ -51,12 +53,8 @@ async def process_file(
         document_id = file_metadata["document_id"]
         document_type = file_metadata["document_type"]
         document_name = file_metadata["document_name"]
-        text_content = file_metadata.get(
-            "text_content"
-        )
-        is_private = file_metadata.get(
-            "is_private", False
-        )
+        text_content = file_metadata.get("text_content")
+        is_private = file_metadata.get("is_private", False)
 
         if source == "slack":
             file_name_without_extension, file_extension = os.path.splitext(
@@ -68,19 +66,13 @@ async def process_file(
             )
 
         elif source == "google_drive":
-            temp_document_name = (
-                f"gdrive_{document_id}"
-            )
+            temp_document_name = f"gdrive_{document_id}"
 
         elif source == "text":
-            temp_document_name = (
-                f"{document_name}.txt"
-            )
+            temp_document_name = f"{document_name}.txt"
 
         else:
-            raise Exception(
-                f"Unsupported source: {source}"
-            )
+            raise Exception(f"Unsupported source: {source}")
 
         temp_file_path = os.path.join(
             TEMP_DIR,
@@ -98,7 +90,8 @@ async def process_file(
                 await download_slack_file(
                     session=session,
                     private_download_url=download_url,
-                    temp_file_path=temp_file_path
+                    temp_file_path=temp_file_path,
+                    team_id=team_id
                 )
 
             elif source == "google_drive":
@@ -108,21 +101,11 @@ async def process_file(
                     temp_file_path=temp_file_path
                 )
 
-                document_name = (
-                    download_result["document_name"]
-                )
+                document_name = download_result["document_name"]
+                document_type = download_result["document_type"]
 
-                document_type = (
-                    download_result["document_type"]
-                )
-
-                _, file_extension = os.path.splitext(
-                    document_name
-                )
-
-                file_extension = (
-                    file_extension.lower()
-                )
+                _, file_extension = os.path.splitext(document_name)
+                file_extension = file_extension.lower()
 
                 if file_extension not in ALLOWED_EXTENSIONS:
                     raise Exception(
@@ -136,18 +119,12 @@ async def process_file(
                     "w",
                     encoding="utf-8"
                 ) as file:
-                    file.write(
-                        text_content
-                    )
+                    file.write(text_content)
 
-                document_type = (
-                    "txt"
-                )
+                document_type = "txt"
 
             else:
-                raise Exception(
-                    f"Unsupported source: {source}"
-                )
+                raise Exception(f"Unsupported source: {source}")
 
             print(
                 f"[{get_timestamp()}] "
@@ -192,46 +169,51 @@ async def process_file(
             }
 
         finally:
-    # Cleanup Phase
-            if (
-                temp_file_path
-                and os.path.exists(
-                    temp_file_path
-                )
-            ):
-            
-                os.remove(
-                    temp_file_path
-                )   
+            # Cleanup Phase
+            if temp_file_path and os.path.exists(temp_file_path):
+                os.remove(temp_file_path)
 
 
 @router.post("/api/ingest")
 async def ingest_document(
-    files_metadata: list[dict] = Body(...)
+    payload: dict = Body(...)
 ):
     """
     Expected payload:
 
-    [
-        {
-            "download_url": "",
-            "source": "",
-            "project_id": "",
-            "document_id": "",
-            "document_type": "",
-            "document_name": "",
-            "text_content": "",
-            "is_private": False
-        }
-    ]
+    {
+        "team_id": "T123456789",
+        "documents": [
+            {
+                "download_url": "",
+                "source": "",
+                "project_id": "",
+                "document_id": "",
+                "document_type": "",
+                "document_name": "",
+                "text_content": "",
+                "is_private": False
+            }
+        ]
+    }
 
     API endpoint to receive file metadata,
     download files, and process them through the RAG pipeline.
     """
+
+    if not isinstance(payload, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="Input must be an object containing team_id and documents."
+        )
+
+    team_id = payload.get("team_id")
+    files_metadata = payload.get("documents")
+
     if not isinstance(files_metadata, list):
         raise HTTPException(
             status_code=400,
-            detail="Input must be an array of file metadata objects."
+            detail="'documents' must be an array of file metadata objects."
         )
 
     if not files_metadata:
@@ -245,17 +227,29 @@ async def ingest_document(
 
     # Validation Phase
     for file_metadata in files_metadata:
+
+        if not isinstance(file_metadata, dict):
+            validation_results.append({
+                "document_id": None,
+                "document_name": None,
+                "document_type": None,
+                "ingestion_success": 0,
+                "error_message": "Each document must be an object."
+            })
+            continue
+
         download_url = file_metadata.get("download_url")
         source = file_metadata.get("source")
         project_id = file_metadata.get("project_id")
         document_id = file_metadata.get("document_id")
         document_type = file_metadata.get("document_type")
         document_name = file_metadata.get("document_name")
-        text_content = file_metadata.get(
-            "text_content"
-        )
+        text_content = file_metadata.get("text_content")
 
-        if "is_private" in file_metadata and not isinstance(file_metadata["is_private"], bool):
+        if (
+            "is_private" in file_metadata
+            and not isinstance(file_metadata["is_private"], bool)
+        ):
             validation_results.append({
                 "document_id": document_id,
                 "document_name": document_name,
@@ -275,10 +269,7 @@ async def ingest_document(
             })
             continue
 
-        if (
-            source != "text"
-            and not download_url
-        ):
+        if source != "text" and not download_url:
             validation_results.append({
                 "document_id": document_id,
                 "document_name": document_name,
@@ -308,10 +299,7 @@ async def ingest_document(
             })
             continue
 
-        if (
-            source == "text"
-            and not text_content
-        ):
+        if source == "text" and not text_content:
             validation_results.append({
                 "document_id": document_id,
                 "document_name": document_name,
@@ -321,10 +309,17 @@ async def ingest_document(
             })
             continue
 
-        if (
-            source == "slack"
-            and not document_type
-        ):
+        if source == "slack" and not team_id:
+            validation_results.append({
+                "document_id": document_id,
+                "document_name": document_name,
+                "document_type": document_type,
+                "ingestion_success": 0,
+                "error_message": "Missing team_id"
+            })
+            continue
+
+        if source == "slack" and not document_type:
             validation_results.append({
                 "document_id": document_id,
                 "document_name": document_name,
@@ -334,10 +329,7 @@ async def ingest_document(
             })
             continue
 
-        if (
-            source == "slack"
-            and not document_name
-        ):
+        if source == "slack" and not document_name:
             validation_results.append({
                 "document_id": document_id,
                 "document_name": document_name,
@@ -347,16 +339,9 @@ async def ingest_document(
             })
             continue
 
-        if (
-            source == "slack"
-        ):
-            _, file_extension = os.path.splitext(
-                document_name
-            )
-
-            file_extension = (
-                file_extension.lower()
-            )
+        if source == "slack":
+            _, file_extension = os.path.splitext(document_name)
+            file_extension = file_extension.lower()
 
             if file_extension not in ALLOWED_EXTENSIONS:
                 validation_results.append({
@@ -377,7 +362,11 @@ async def ingest_document(
         async with aiohttp.ClientSession() as session:
 
             ingestion_tasks = [
-                process_file(session, file_metadata)
+                process_file(
+                    session=session,
+                    file_metadata=file_metadata,
+                    team_id=team_id
+                )
                 for file_metadata in validated_files_metadata
             ]
 
